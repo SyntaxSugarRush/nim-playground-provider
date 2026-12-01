@@ -61,8 +61,8 @@ All settings use environment variables. None are required. Every chat completion
 | `UPSTREAM_MIN_INTERVAL_MS`    | `15000`              | Minimum delay between NVIDIA request starts                        |
 | `UPSTREAM_BACKOFF_MS`         | `120000`             | Initial cooldown after an upstream failure                         |
 | `UPSTREAM_MAX_BACKOFF_MS`     | `600000`             | Maximum cooldown after repeated upstream failures                  |
-| `UPSTREAM_HEADERS_TIMEOUT_MS` | `120000`             | Maximum wait for NVIDIA to begin a response                        |
-| `UPSTREAM_BODY_TIMEOUT_MS`    | `120000`             | Maximum wait for a non-streaming NVIDIA response body              |
+| `UPSTREAM_HEADERS_TIMEOUT_MS` | `600000`             | Maximum wait for NVIDIA to begin a response                        |
+| `UPSTREAM_BODY_TIMEOUT_MS`    | `300000`             | Maximum wait for a non-streaming NVIDIA response body              |
 | `UPSTREAM_STREAM_IDLE_TIMEOUT_MS` | `120000`         | Maximum idle time between NVIDIA stream frames                     |
 
 ## Optional proxy rotation

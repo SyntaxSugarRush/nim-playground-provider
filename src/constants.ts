@@ -62,13 +62,15 @@ export const env = {
     0,
     num(process.env.UPSTREAM_MAX_BACKOFF_MS, 600_000),
   ),
+  // Reasoning models (kimi-k3.1-pro, glm-5.3-flash) queue for minutes
+  // upstream before NVIDIA answers. 120s cut them off mid-flight.
   upstreamHeadersTimeoutMs: Math.max(
     1_000,
-    num(process.env.UPSTREAM_HEADERS_TIMEOUT_MS, 120_000),
+    num(process.env.UPSTREAM_HEADERS_TIMEOUT_MS, 600_000),
   ),
   upstreamBodyTimeoutMs: Math.max(
     1_000,
-    num(process.env.UPSTREAM_BODY_TIMEOUT_MS, 120_000),
+    num(process.env.UPSTREAM_BODY_TIMEOUT_MS, 300_000),
   ),
   upstreamStreamIdleTimeoutMs: Math.max(
     1_000,

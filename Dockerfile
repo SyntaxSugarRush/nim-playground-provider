@@ -26,6 +26,9 @@ ENV HOST=0.0.0.0
 ENV POOL_SIZE=1
 ENV LIGHTPANDA_PATH=/usr/bin/lightpanda
 ENV LIGHTPANDA_DISABLE_TELEMETRY=1
+# Bun aborts fetch after 300s idle by default. NVIDIA queues reasoning models
+# for minutes, so raise the ceiling past UPSTREAM_HEADERS_TIMEOUT_MS.
+ENV BUN_CONFIG_HTTP_IDLE_TIMEOUT=900
 EXPOSE 8787
 
 USER bun
