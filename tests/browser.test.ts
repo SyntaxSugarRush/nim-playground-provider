@@ -1,6 +1,97 @@
 import { expect, test } from "bun:test";
-import { BrowserSession, withAbort, withTimeout } from "../src/browser.ts";
+import {
+  assertLightpandaSupport,
+  BrowserSession,
+  detectLightpandaSupport,
+  lightpandaServeArgs,
+  parseLightpandaVersion,
+  supportsLightpandaVersion,
+  withAbort,
+  withTimeout,
+} from "../src/browser.ts";
 import type { StealthProxy } from "../src/stealth.ts";
+
+test("lightpandaServeArgs loads iframe sub-resources", () => {
+  const args = lightpandaServeArgs(4321, [
+    "--http-proxy",
+    "http://127.0.0.1:1",
+  ]);
+  expect(args).toEqual([
+    "serve",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "4321",
+    "--log-level",
+    "error",
+    "--load-resources",
+    "iframe",
+    "--load-resources",
+    "stylesheet",
+    "--load-resources",
+    "image",
+    "--load-resources",
+    "worker",
+    "--http-proxy",
+    "http://127.0.0.1:1",
+  ]);
+});
+
+test("parseLightpandaVersion reads the version banner", () => {
+  expect(parseLightpandaVersion("1.0.6\n")).toBe("1.0.6");
+  expect(parseLightpandaVersion("0.3.7")).toBe("0.3.7");
+  expect(parseLightpandaVersion("not a version")).toBeNull();
+});
+
+test("supportsLightpandaVersion accepts 1.x and rejects 0.x", () => {
+  expect(supportsLightpandaVersion("1.0.6")).toBe(true);
+  expect(supportsLightpandaVersion("1.1.0")).toBe(true);
+  expect(supportsLightpandaVersion("0.3.7")).toBe(false);
+  expect(supportsLightpandaVersion(null)).toBe(false);
+});
+
+test("detectLightpandaSupport reports capability and version", async () => {
+  const support = await detectLightpandaSupport(
+    "lightpanda",
+    async (_exe, args) => {
+      if (args[0] === "version")
+        return { code: 0, stdout: "1.0.6\n", stderr: "" };
+      return {
+        code: 0,
+        stdout: "  --load-resources <RESOURCE>\n",
+        stderr: "",
+      };
+    },
+  );
+  expect(support.version).toBe("1.0.6");
+  expect(support.supportsLoadResources).toBe(true);
+});
+
+test("detectLightpandaSupport flags lightpanda 0.3.x as unsupported", async () => {
+  const support = await detectLightpandaSupport(
+    "lightpanda",
+    async (_exe, args) => {
+      if (args[0] === "version")
+        return { code: 0, stdout: "0.3.7", stderr: "" };
+      return {
+        code: 0,
+        stdout: "usage: lightpanda serve [OPTIONS]",
+        stderr: "",
+      };
+    },
+  );
+  expect(support.version).toBe("0.3.7");
+  expect(support.supportsLoadResources).toBe(false);
+});
+
+test("assertLightpandaSupport rejects 0.3.x with an upgrade hint", () => {
+  expect(() =>
+    assertLightpandaSupport({ version: "0.3.7", supportsLoadResources: false }),
+  ).toThrow(/0\.3\.7.*1\.0\.0/s);
+  expect(() =>
+    assertLightpandaSupport({ version: "1.0.6", supportsLoadResources: true }),
+  ).not.toThrow();
+});
 
 test("withTimeout returns the value when the promise resolves in time", async () => {
   const fast = new Promise<string>((r) => setTimeout(() => r("ok"), 5));

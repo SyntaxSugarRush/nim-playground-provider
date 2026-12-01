@@ -3,6 +3,8 @@ import {
   buildCatalog,
   ENDPOINTS_URL,
   endpointCandidates,
+  LIVE_MODELS_URL,
+  normalizeModelId,
   resolveModelRoute,
   slugCandidates,
   specCapabilities,
@@ -203,6 +205,119 @@ test("buildCatalog keeps models with a deployment spec and drops the rest", asyn
       ownedBy: "publisher2",
     },
   ]);
+});
+
+test("normalizeModelId ignores punctuation differences", () => {
+  expect(normalizeModelId("z-ai/glm-5-3-flash")).toBe(
+    normalizeModelId("z-ai/glm-5.3-flash"),
+  );
+  expect(normalizeModelId("moonshotai/kimi-k3_1-pro")).toBe(
+    normalizeModelId("moonshotai/kimi-k3.1-pro"),
+  );
+  expect(normalizeModelId("nvidia/ising-calibration-1-35b-a3b")).not.toBe(
+    normalizeModelId("nvidia/ising-calibration-1.5-31b"),
+  );
+});
+
+test("buildCatalog drops models NVIDIA retired", async () => {
+  const fetchImpl = async (url: string | URL) => {
+    const u = String(url);
+    if (u === ENDPOINTS_URL) {
+      return new Response(
+        JSON.stringify({
+          artifacts: [
+            artifact({ name: "live-model", publisher: "publisher1" }),
+            artifact({ name: "retired-model", publisher: "publisher1" }),
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (u === LIVE_MODELS_URL) {
+      return new Response(
+        JSON.stringify({ data: [{ id: "publisher1/live-model" }] }),
+        { status: 200 },
+      );
+    }
+    if (u === `${LIVE_MODELS_URL}/publisher1/retired-model`) {
+      return new Response(
+        JSON.stringify({ error: "model has reached its end of life" }),
+        { status: 410 },
+      );
+    }
+    if (u === `${SPEC_BASE}/test-namespace/live-model/spec`)
+      return new Response(
+        JSON.stringify({
+          namespace: "test-namespace",
+          nvcfFunctionId: "live-fn",
+        }),
+        { status: 200 },
+      );
+    return new Response("not found", { status: 404 });
+  };
+
+  const result = await buildCatalog({ fetchImpl, concurrency: 2 });
+  expect(result.entries.map((e) => e.id)).toEqual(["publisher1/live-model"]);
+});
+
+test("buildCatalog keeps models missing from the live list but not retired", async () => {
+  const fetchImpl = async (url: string | URL) => {
+    const u = String(url);
+    if (u === ENDPOINTS_URL) {
+      return new Response(
+        JSON.stringify({
+          artifacts: [
+            artifact({ name: "unknown-model", publisher: "publisher1" }),
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    if (u === LIVE_MODELS_URL) {
+      return new Response(
+        JSON.stringify({ data: [{ id: "publisher1/other-model" }] }),
+        { status: 200 },
+      );
+    }
+    if (u === `${SPEC_BASE}/test-namespace/unknown-model/spec`)
+      return new Response(
+        JSON.stringify({
+          namespace: "test-namespace",
+          nvcfFunctionId: "unknown-fn",
+        }),
+        { status: 200 },
+      );
+    return new Response("not found", { status: 404 });
+  };
+
+  const result = await buildCatalog({ fetchImpl, concurrency: 2 });
+  expect(result.entries.map((e) => e.id)).toEqual(["publisher1/unknown-model"]);
+});
+
+test("buildCatalog keeps every model when the live list is unavailable", async () => {
+  const fetchImpl = async (url: string | URL) => {
+    const u = String(url);
+    if (u === ENDPOINTS_URL) {
+      return new Response(
+        JSON.stringify({
+          artifacts: [artifact({ name: "model1", publisher: "publisher1" })],
+        }),
+        { status: 200 },
+      );
+    }
+    if (u === `${SPEC_BASE}/test-namespace/model1/spec`)
+      return new Response(
+        JSON.stringify({
+          namespace: "test-namespace",
+          nvcfFunctionId: "model1-fn",
+        }),
+        { status: 200 },
+      );
+    return new Response("not found", { status: 404 });
+  };
+
+  const result = await buildCatalog({ fetchImpl });
+  expect(result.entries.map((e) => e.id)).toEqual(["publisher1/model1"]);
 });
 
 test("buildCatalog propagates endpoints-list failure", async () => {

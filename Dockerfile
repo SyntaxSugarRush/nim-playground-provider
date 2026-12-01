@@ -6,8 +6,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --production
 COPY src ./src
 COPY tsconfig.json ./
-# Reference official lightpanda/browser image in build stage
-COPY --from=lightpanda/browser:0.3.7 /usr/bin/lightpanda /usr/bin/lightpanda
+# Lightpanda 1.0.x: 0.3.x skips iframes, so the hCaptcha challenge never loads.
+COPY --from=lightpanda/browser:1.0.6 /usr/bin/lightpanda /usr/bin/lightpanda
 RUN test -x /usr/bin/lightpanda
 
 # Runtime stage: oven/bun slim (debian glibc, lightpanda links against glibc).
@@ -25,6 +25,7 @@ ENV PORT=8787
 ENV HOST=0.0.0.0
 ENV POOL_SIZE=1
 ENV LIGHTPANDA_PATH=/usr/bin/lightpanda
+ENV LIGHTPANDA_DISABLE_TELEMETRY=1
 EXPOSE 8787
 
 USER bun

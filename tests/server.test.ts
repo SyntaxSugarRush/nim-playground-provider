@@ -943,6 +943,23 @@ describe("with a catalog", () => {
     expect(body.error.code).toBe("model_not_found");
   });
 
+  test("retired model excluded from the catalog returns 404 model_not_found", async () => {
+    const before = chatCalls;
+    const r = await fetch(`${catBase}/v1/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "nvidia/ising-calibration-1-35b-a3b",
+        messages: [{ role: "user", content: "hi" }],
+        stream: false,
+      }),
+    });
+    expect(r.status).toBe(404);
+    const body = await r.json();
+    expect(body.error.code).toBe("model_not_found");
+    expect(chatCalls).toBe(before);
+  });
+
   test("routing uses the catalog model's slug and function id", async () => {
     const before = chatCalls;
     const r = await fetch(`${catBase}/v1/chat/completions`, {

@@ -20,6 +20,106 @@ const debugCaptcha = (...args: unknown[]) => {
   if (process.env.DEBUG_CAPTCHA) console.error("[captcha]", ...args);
 };
 
+/** Lightpanda 1.0.x introduced --load-resources. 0.3.x skips iframes, so
+ * the hCaptcha challenge never loads and no token is ever minted. */
+export const MIN_LIGHTPANDA_VERSION = "1.0.0";
+
+export interface LightpandaSupport {
+  /** Parsed version string, null when the binary did not report one. */
+  version: string | null;
+  /** True when the binary accepts --load-resources. */
+  supportsLoadResources: boolean;
+}
+
+export type LightpandaRunner = (
+  exe: string,
+  args: string[],
+) => Promise<{ code: number | null; stdout: string; stderr: string }>;
+
+const runLightpanda: LightpandaRunner = (exe, args) =>
+  new Promise((resolve) => {
+    const proc = spawn(exe, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    proc.stdout?.on("data", (d) => {
+      stdout += String(d);
+    });
+    proc.stderr?.on("data", (d) => {
+      stderr += String(d);
+    });
+    proc.on("error", (error) => {
+      resolve({ code: null, stdout, stderr: `${stderr}${error.message}` });
+    });
+    proc.on("close", (code) => resolve({ code, stdout, stderr }));
+  });
+
+/** Parse the version banner printed by `lightpanda version`. */
+export function parseLightpandaVersion(output: string): string | null {
+  const match = output.match(/\b(\d+\.\d+\.\d+)\b/);
+  return match?.[1] ?? null;
+}
+
+/** True for 1.x and newer, false for 0.x and unknown versions. */
+export function supportsLightpandaVersion(version: string | null): boolean {
+  if (!version) return false;
+  const major = Number.parseInt(version.split(".")[0] ?? "", 10);
+  return Number.isFinite(major) && major >= 1;
+}
+
+/** Detect version and --load-resources support of a lightpanda binary.
+ * The help text is authoritative: wrapper scripts around the binary break
+ * `lightpanda version` but leave `serve --help` intact. */
+export async function detectLightpandaSupport(
+  exe: string,
+  run: LightpandaRunner = runLightpanda,
+): Promise<LightpandaSupport> {
+  const versionRun = await run(exe, ["version"]);
+  const version = parseLightpandaVersion(
+    `${versionRun.stdout}\n${versionRun.stderr}`,
+  );
+  const helpRun = await run(exe, ["serve", "--help"]);
+  const help = `${helpRun.stdout}\n${helpRun.stderr}`;
+  return {
+    version,
+    supportsLoadResources: help.includes("--load-resources"),
+  };
+}
+
+/** Fail fast with an actionable message when lightpanda is too old. */
+export function assertLightpandaSupport(support: LightpandaSupport): void {
+  if (support.supportsLoadResources) return;
+  const found = support.version ?? "unknown version";
+  throw new Error(
+    `lightpanda ${found} does not support --load-resources iframe; upgrade to lightpanda ${MIN_LIGHTPANDA_VERSION} or newer (hCaptcha challenges live in iframes)`,
+  );
+}
+
+/** Args for `lightpanda serve`. Iframe sub-resources must load, otherwise
+ * the hCaptcha widget never renders and minting times out. */
+export function lightpandaServeArgs(
+  cdpPort: number,
+  proxyArgs: string[] = [],
+): string[] {
+  return [
+    "serve",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    String(cdpPort),
+    "--log-level",
+    "error",
+    "--load-resources",
+    "iframe",
+    "--load-resources",
+    "stylesheet",
+    "--load-resources",
+    "image",
+    "--load-resources",
+    "worker",
+    ...proxyArgs,
+  ];
+}
+
 function appendOnloadParam(src: string): string {
   const u = new URL(src);
   u.searchParams.set("render", "explicit");
@@ -333,20 +433,9 @@ export class BrowserSession {
     }
     this.stealth = stealth;
 
-    const proc = spawn(
-      exe,
-      [
-        "serve",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        String(cdpPort),
-        "--log-level",
-        "error",
-        ...proxyArgs,
-      ],
-      { stdio: "ignore" },
-    );
+    const proc = spawn(exe, lightpandaServeArgs(cdpPort, proxyArgs), {
+      stdio: "ignore",
+    });
     proc.on("error", () => {});
     this.proc = proc;
 

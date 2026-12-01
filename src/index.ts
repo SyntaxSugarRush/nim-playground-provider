@@ -1,4 +1,8 @@
-import { BrowserSession } from "./browser.ts";
+import {
+  assertLightpandaSupport,
+  BrowserSession,
+  detectLightpandaSupport,
+} from "./browser.ts";
 import { buildCatalog, type CatalogEvent } from "./catalog.ts";
 import { detectLightpanda, env, SERVER_VERSION } from "./constants.ts";
 import {
@@ -37,6 +41,11 @@ for (const item of proxyFile.rejectedLines) {
 }
 
 const lightpandaPath = detectLightpanda();
+const lightpandaSupport = await detectLightpandaSupport(lightpandaPath);
+assertLightpandaSupport(lightpandaSupport);
+console.log(
+  `${TAG} lightpanda ${lightpandaSupport.version ?? "unknown version"} (load-resources=${lightpandaSupport.supportsLoadResources})`,
+);
 let directSession: BrowserSession | null = null;
 let directPool: TokenPool | null = null;
 let egress: EgressCoordinator;

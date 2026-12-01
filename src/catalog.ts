@@ -9,6 +9,9 @@ export const ENDPOINTS_URL =
   "https://api.ngc.nvidia.com/v2/endpoints?page-size=1000";
 const ENDPOINTS_BASE = "https://api.ngc.nvidia.com/v2/endpoints";
 
+// NVIDIA's own model list. Retired models answer 410 Gone here.
+export const LIVE_MODELS_URL = "https://integrate.api.nvidia.com/v1/models";
+
 // undici corrupts zstd bodies, so only offer gzip/br.
 const API_HEADERS = {
   "user-agent": USER_AGENT,
@@ -194,6 +197,56 @@ async function fetchEndpoints(fetchImpl: CatalogFetch): Promise<unknown> {
   return r.json();
 }
 
+/** Compare model ids ignoring punctuation differences. NVIDIA lists
+ * `z-ai/glm-5.3-flash` while the endpoints catalog calls it
+ * `z-ai/glm-5-3-flash`. */
+export function normalizeModelId(id: string): string {
+  return id.toLowerCase().replace(/[._-]+/g, "_");
+}
+
+/** NVIDIA's live model list. Null when unavailable: the caller then keeps
+ * every catalog model instead of guessing. */
+async function fetchLiveModelIds(
+  fetchImpl: CatalogFetch,
+): Promise<Set<string> | null> {
+  try {
+    const r = await fetchImpl(LIVE_MODELS_URL, {
+      headers: API_HEADERS,
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!r.ok) return null;
+    const json = (await r.json()) as { data?: { id?: string }[] };
+    const ids = new Set<string>();
+    for (const m of json.data ?? []) {
+      if (m?.id) ids.add(normalizeModelId(m.id));
+    }
+    return ids.size > 0 ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when NVIDIA reports the model as retired (410 Gone). */
+async function isRetiredModel(
+  id: string,
+  fetchImpl: CatalogFetch,
+): Promise<boolean> {
+  // NVIDIA spells versions with dots, the endpoints catalog with underscores.
+  const variants = [...new Set([id, id.replace(/_/g, ".")])];
+  for (const variant of variants) {
+    try {
+      const r = await fetchImpl(`${LIVE_MODELS_URL}/${variant}`, {
+        headers: API_HEADERS,
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (r.status === 410) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 /** Resolve a model's deploy route by matching its name against the endpoints
  * list, then reading the spec. modelId = {namespace}/{endpoint name}. */
 export async function resolveModelRoute(
@@ -276,6 +329,8 @@ export async function buildCatalog(opts?: {
   const candidates = endpointCandidates(await fetchEndpoints(fetchImpl));
   onEvent?.({ type: "list-done", count: candidates.length });
 
+  const liveIds = await fetchLiveModelIds(fetchImpl);
+
   const total = candidates.length;
   const concurrency = opts?.concurrency ?? 4;
   onEvent?.({ type: "fetch-start", count: total, concurrency });
@@ -295,6 +350,14 @@ export async function buildCatalog(opts?: {
           outcome,
           reason,
         });
+      if (
+        liveIds &&
+        !liveIds.has(normalizeModelId(m.id)) &&
+        (await isRetiredModel(m.id, fetchImpl))
+      ) {
+        emit("dropped", "model retired");
+        return null;
+      }
       const spec = await fetchSpec(m.orgName, m.name, fetchImpl);
       if (!spec) {
         emit("dropped", "no deployment spec");
